@@ -53,7 +53,13 @@ def test_vector_search_finds_the_right_film_for_a_plot_query():
     results = vector_search("aliens land on earth and a linguist learns to communicate", limit=3)
 
     assert results[0]["title"] == "Arrival"
-    assert results[0]["score"] > results[1]["score"] * 1.5
+    # An absolute confidence threshold rather than a margin over the runner-up.
+    # The margin version broke as soon as the real catalog was ingested: it
+    # contains films genuinely similar to Arrival (Contact, Life), and for a
+    # while a duplicate Arrival from the seed catalog as well. A real score on
+    # the right film is the property worth asserting; how far behind second
+    # place sits depends on what else is in the catalogue.
+    assert results[0]["score"] > 0.5
 
 
 @requires_catalog

@@ -43,7 +43,12 @@ storage; login issues a signed JWT, and protected routes require a valid token.
 | GET    | /me     | Bearer | Return the current authenticated user  |
 
 ## Configuration
-Read from environment variables, with local defaults:
+
+Read from environment variables, with local defaults. Copy `.env.example` to
+`.env` and fill it in; `app/__init__.py` loads that file on import, so the web
+app and every CLI script pick it up. Real environment variables always win over
+the file, so production sets them directly and needs no `.env`. **`.env` is
+gitignored - never commit it.**
 
 | Variable           | Default            | Purpose                         |
 |--------------------|--------------------|---------------------------------|
@@ -120,6 +125,14 @@ python -m app.seed       # load seeds/movies.json
 python -m app.backfill   # compute embeddings for anything missing one
 ```
 
+Seed rows use ids above 9,000,000 so they cannot overwrite real TMDB films. The
+flip side is that they are *separate* rows, so after ingesting the real catalog
+most seed films appear twice and skew results. Remove them once real data is in:
+
+```bash
+python -m app.seed --remove
+```
+
 ## Embeddings and search
 
 `python -m app.backfill` embeds every film that has no embedding yet, in batches.
@@ -136,11 +149,43 @@ Two searches live in `app/search.py`:
 
 The keyword search is a deliberate **baseline**. Without something to compare
 against, "the results look plausible" is the only available claim about
-retrieval quality, and that is not a measurement. Measured on the seed catalog,
-plot-style queries strongly favour the vector search ("aliens land and a
-linguist learns to communicate" returns Arrival at roughly twice the runner-up's
-score), while short keyword-like queries are often served just as well or better
-by full-text search.
+retrieval quality, and that is not a measurement.
+
+### What the comparison actually shows
+
+Measured over ~2,000 ingested films:
+
+**Plot queries work well.** "Aliens land on earth and a linguist learns to
+communicate" returns Arrival at 0.555, with Contact, They Live and Life behind
+it - a 0.20 spread between first and fourth, and every neighbour genuinely an
+alien-contact film.
+
+**Mood queries do not, and the keyword baseline often beats them.** "A heist
+with a crew of professionals" returns RoboCop and The A-Team from the vector
+search, while full-text search returns Ocean's Twelve, How to Rob a Bank and
+Heat. "Something gentle I can watch with my kids" is worse than useless: the
+vector search returns The Hand That Rocks the Cradle, Us and Child's Play,
+matching the words "kids" and "child" into horror films *about* children.
+
+**The score spread is the diagnostic.** Where the top four results sit within
+0.03 of each other, the ranking is close to a coin flip and should not be
+trusted. Where the spread is 0.20, it is meaningful.
+
+**The fix is a WHERE clause, not a better model.** Adding
+`AND genres && ARRAY['Family','Animation']` to the kids query returns Mary
+Poppins, Epic, Despicable Me 3, Paddington and Coraline. Notably those score
+*lower* (0.310) than the unfiltered horror films (0.395) - the embedding was
+confidently wrong, and structured data fixed what similarity could not. Genre is
+structured; it belongs in a filter, exactly like release year.
+
+Two different embedding models were tested and made no difference, which is what
+pointed at the text and the retrieval strategy rather than the model.
+
+### Latency
+
+Exact (unindexed) vector search over ~2,000 films runs in 12-45ms. That is why
+there is no HNSW or IVFFlat index on the embedding column: an approximate index
+would trade accuracy for speed this workload does not need yet.
 
 ## How to run
 ```bash

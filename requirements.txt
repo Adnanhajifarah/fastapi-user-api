@@ -47,6 +47,7 @@ pydantic_core==2.41.5
 Pygments==2.21.0
 PyJWT==2.10.1
 pytest==8.3.4
+python-dotenv==1.2.4
 PyYAML==6.0.3
 regex==2026.9.29
 rich==15.0.0
