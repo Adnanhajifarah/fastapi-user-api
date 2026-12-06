@@ -203,10 +203,48 @@ Open the interactive docs at http://127.0.0.1:8000/docs
 3. Click **Authorize**, paste the token, and call `GET /me`.
 
 ## Tests
+
 ```bash
-pip install -r requirements.txt
-pytest
+pytest                    # everything
+pytest -m "not slow"      # skip tests that load the embedding model
 ```
+
+Tests run against a **separate database** (`fast_apidb_test`), created and
+migrated automatically on the first run. `conftest.py` redirects `DB_NAME`
+before anything from `app` is imported, so the suite can never read or truncate
+the development catalog. Every table is truncated before each test.
+
+The schema for tests is built by running the real Alembic migrations rather than
+a hand-written `CREATE TABLE`. Defining it twice would let tests pass against a
+shape the migrations never produce, and this way every test run exercises the
+migrations too.
+
+| File | Covers |
+|---|---|
+| `test_api_users.py` | Every endpoint over HTTP, including the security properties below |
+| `test_models.py` | Request/response model guarantees |
+| `test_auth.py` | Password hashing, JWT round-trip and expiry |
+| `test_security_config.py` | The production guard on the signing key |
+| `test_database.py` | Connection pooling and release on error paths |
+| `test_tmdb.py` | Parsing raw TMDB payloads (pure, no network) |
+| `test_ingest_db.py` | Upsert idempotency and stale-embedding invalidation |
+| `test_embeddings.py` | Embedded-text construction and the model |
+| `test_search.py` | Vector search, keyword baseline, genre filtering |
+
+### Regression tests for fixed bugs
+
+Each of these corresponds to a defect that was really in this code. Verifying a
+fix by hand proves it worked once; these are what stop it returning.
+
+- `/users` returning every account to an unauthenticated caller
+- `/login` answering 404 for unknown emails and 401 for wrong passwords, which
+  let anyone enumerate registered addresses
+- the same leak through response time, because bcrypt ran only for real
+  accounts - asserted by checking the verification actually happens for an
+  unknown email, rather than by timing, which would be flaky
+- `/login` requiring a `name` field it ignored
+- database connections leaking on any failing query
+- a stale embedding surviving a change to a film's title or overview
 
 ## Roadmap
 - Recommendation eval harness measuring vector search against the keyword baseline
